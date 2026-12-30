@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         Anubis Offloader (WebGPU)
-// @namespace    https://stevetech.au/
+// @namespace    https://github.com/Steve-Tech/anubis_offload
 // @version      2026-12-30
 // @description  Accelerate Anubis' SHA-256 PoW using WebGPU
 // @author       Steve-Tech
@@ -8,6 +8,9 @@
 // @icon         https://raw.githubusercontent.com/TecharoHQ/anubis/refs/heads/main/docs/static/img/favicon.webp
 // @grant        none
 // @run-at       document-start
+// @updateURL    https://raw.githubusercontent.com/Steve-Tech/anubis_offload/refs/heads/main/tamperscript.user.js
+// @downloadURL  https://raw.githubusercontent.com/Steve-Tech/anubis_offload/refs/heads/main/tamperscript.user.js
+// @supportURL   https://github.com/Steve-Tech/anubis_offload/issues
 // ==/UserScript==
 
 (function () {
