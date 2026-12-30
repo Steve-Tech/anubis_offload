@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+	<meta charset="utf-8">
+	<title>Anubis Offloader - WebGPU Test &amp; Benchmark</title>
+	<style>
+		body { font-family: system-ui, sans-serif; max-width: 820px; margin: 2rem auto; padding: 0 1rem; line-height: 1.5; }
+		button { padding: 0.5rem 1rem; font-size: 1rem; cursor: pointer; margin-right: 0.5rem; }
+		pre { background: #111; color: #eee; padding: 1rem; border-radius: 6px; overflow-x: auto; }
+		.ok { color: #4ade80; }
+		.err { color: #f87171; }
+	</style>
+</head>
+<body>
+	<h1>Anubis Offloader (WebGPU) - Test &amp; Benchmark</h1>
+	<p>Tests the WebGPU SHA-256 miner embedded in <code>tamperscript.user.js</code> and verifies every result against WebCrypto <code>crypto.subtle.digest("SHA-256", ...)</code>.</p>
+	<div>
+		<button id="btn-test">Run Correctness Tests</button>
+		<button id="btn-bench">Run Benchmark (Difficulty 2-6)</button>
+		<button id="btn-bench-hard">Run Hard Benchmark (Difficulty 7)</button>
+	</div>
+	<pre id="log">Ready. Serve this directory over http://localhost (e.g. `python3 -m http.server`) since WebGPU requires a secure context.</pre>
+
+	<script>window.__ANUBIS_OFFLOAD_EXPORT__ = true;</script>
+	<script src="./tamperscript.user.js"></script>
+	<script>
+		const logEl = document.getElementById("log");
+		const SAMPLE_CHALLENGE = "7780889865c6d26ec28b57611aa3a2f2f06a0a5ab6c8b97b6f0d58207a2b0566a0033b461b75aeafb45f3f7ad3f70605b844f17d8213581100870a3c6cb646f5cfe431b0599858a534b27b3ebf28273f2960c7b9584ac9c2c9a7625bcb593972dd57dc403e12c5bc438ceba19dac600c88afe83725ab2b558a34405b06cd647e72f964cdf04f80dbf7f67a3f94a5e59a8188c0ed9d62e397131e3869be69ae48659bb08f362399a81c42b23285b85d7e0c6614221cb95cc4a726c92e0e0a0ecc0e7be9e86994e42e598d62fdb9eeb2829f4fadf8f29ceb6b7be61380e9adef13a754db666ad91bb16e0212e990e6e401db45e0b1f3e2fea8b215dba453be7d9e";
+
+		function log(msg) {
+			logEl.textContent += "\n" + msg;
+		}
+
+		async function verifyHash(data, nonce, expectedHash, difficulty) {
+			const encoded = new TextEncoder().encode(data + String(nonce));
+			const buf = await crypto.subtle.digest("SHA-256", encoded);
+			const actual = Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2, "0")).join("");
+			if (actual !== expectedHash) {
+				throw new Error(`Hash mismatch! GPU=${expectedHash} WebCrypto=${actual}`);
+			}
+			if (!actual.startsWith("0".repeat(difficulty))) {
+				throw new Error(`Hash does not meet difficulty ${difficulty}: ${actual}`);
+			}
+		}
+
+		document.getElementById("btn-test").addEventListener("click", async () => {
+			logEl.textContent = "Running correctness tests across challenge lengths...";
+			const { miner } = window.__ANUBIS_OFFLOAD__;
+			// Exercise rem=0 (fast path), rem<=39 (1 tail block), rem>=40 (2 tail blocks), and multibyte UTF-8
+			const cases = [
+				{ label: "empty (0B)", data: "", diff: 3 },
+				{ label: "short (5B)", data: "hello", diff: 3 },
+				{ label: "boundary 1-block (39B)", data: "A".repeat(39), diff: 3 },
+				{ label: "boundary 2-block (40B)", data: "B".repeat(40), diff: 3 },
+				{ label: "boundary 47B", data: "C".repeat(47), diff: 3 },
+				{ label: "boundary 48B", data: "D".repeat(48), diff: 3 },
+				{ label: "boundary 63B", data: "E".repeat(63), diff: 3 },
+				{ label: "exact block (64B)", data: "F".repeat(64), diff: 4 },
+				{ label: "standard Anubis (512B)", data: SAMPLE_CHALLENGE, diff: 4 },
+				{ label: "UTF-8 multibyte", data: "anubis-\u2603-\u{1F680}-test", diff: 3 },
+			];
+
+			try {
+				for (const tc of cases) {
+					const res = await miner.mine(tc.data, tc.diff);
+					await verifyHash(tc.data, res.nonce, res.hash, tc.diff);
+					log(`PASS [${tc.label}] diff=${tc.diff} nonce=${res.nonce} hash=${res.hash.slice(0, 16)}... (${Math.round(res.durationMs)}ms)`);
+				}
+				log("\nAll correctness tests passed!");
+			} catch (err) {
+				log("\nFAIL: " + err.message);
+				console.error(err);
+			}
+		});
+
+		async function runBench(difficulties) {
+			logEl.textContent = "Running WebGPU benchmark...";
+			const { miner } = window.__ANUBIS_OFFLOAD__;
+			try {
+				// Warmup pipeline compilation
+				await miner.mine("warmup", 2);
+				for (const diff of difficulties) {
+					const res = await miner.mine(SAMPLE_CHALLENGE, diff);
+					await verifyHash(SAMPLE_CHALLENGE, res.nonce, res.hash, diff);
+					const mhs = res.durationMs > 0 ? (res.totalHashes / res.durationMs / 1000).toFixed(1) : "∞";
+					log(`difficulty ${diff}: ${Math.round(res.durationMs)}ms | ${res.totalHashes.toLocaleString()} hashes (${mhs} MH/s) | nonce=${res.nonce} | hash=${res.hash.slice(0, 16)}...`);
+				}
+				log("\nBenchmark complete (all hashes verified against WebCrypto).");
+			} catch (err) {
+				log("\nERROR: " + err.message);
+				console.error(err);
+			}
+		}
+
+		document.getElementById("btn-bench").addEventListener("click", () => runBench([2, 3, 4, 5, 6]));
+		document.getElementById("btn-bench-hard").addEventListener("click", () => runBench([7]));
+	</script>
+</body>
+</html>
